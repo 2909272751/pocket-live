@@ -140,6 +140,7 @@ public class MainActivity extends Activity implements Player.Listener {
     private FrameLayout playerPage;
     private FrameLayout videoBox;
     private SurfaceView surfaceView;
+    private AspectFrameLayout aspectView;
     private LinearLayout topBar;
     private LinearLayout bottomBar;
     private LinearLayout centerHint;
@@ -277,8 +278,10 @@ public class MainActivity extends Activity implements Player.Listener {
         // ---------- 视频区 ----------
         videoBox = new FrameLayout(this);
         videoBox.setBackgroundColor(Color.BLACK);
+        aspectView = new AspectFrameLayout(this);
         surfaceView = new SurfaceView(this);
-        videoBox.addView(surfaceView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        aspectView.addView(surfaceView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        videoBox.addView(aspectView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         // 顶部控制条：标题 + 画质 + 节目单 + 画中画 + 全屏
         topBar = new LinearLayout(this);
@@ -308,7 +311,7 @@ public class MainActivity extends Activity implements Player.Listener {
         fsIcon = topIcon(R.drawable.ic_fullscreen, "全屏", v -> toggleFullscreen());
         topBar.addView(fsIcon);
         FrameLayout.LayoutParams topLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP);
-        topLp.setMargins(dp(6), dp(6), dp(6), 0);
+        topLp.setMargins(dp(8), dp(8), dp(8), 0);
         videoBox.addView(topBar, topLp);
 
         // 中央提示（加载/错误/暂停）
@@ -426,7 +429,7 @@ public class MainActivity extends Activity implements Player.Listener {
         bottomBar.addView(volPanel);
 
         FrameLayout.LayoutParams botLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
-        botLp.setMargins(dp(6), 0, dp(6), dp(6));
+        botLp.setMargins(dp(8), 0, dp(8), dp(8));
         videoBox.addView(bottomBar, botLp);
         setupVideoGestures();
 
@@ -1224,8 +1227,9 @@ public class MainActivity extends Activity implements Player.Listener {
         bottomBar.setAlpha(1f);
         topBar.setTranslationY(0f);
         bottomBar.setTranslationY(0f);
-        applyPlayerLayout();
+        fullscreen = true;
         playIndex(idx);
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
     }
 
     /** 关闭播放页：停止播放并回到频道列表 */
@@ -1239,6 +1243,7 @@ public class MainActivity extends Activity implements Player.Listener {
         fullscreen = false;
         tvMode = false;
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+        aspectView.setAspectRatio(16f, 9f);
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
         setSystemBars(false);
         adapter.setPlaying(-1);
@@ -1260,6 +1265,9 @@ public class MainActivity extends Activity implements Player.Listener {
         if (immersive) {
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
             setSystemBars(true);
+            bottomBar.setPadding(dp(14), dp(4), dp(14), dp(4));
+            epgNowView.setTextSize(12.5f);
+            epgNextView.setTextSize(11f);
             fsIcon.setImageResource(R.drawable.ic_fullscreen_exit);
             fsIconBottom.setImageResource(R.drawable.ic_fullscreen_exit);
             fsIcon.setContentDescription("退出全屏");
@@ -1267,6 +1275,9 @@ public class MainActivity extends Activity implements Player.Listener {
         } else {
             getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
             setSystemBars(false);
+            bottomBar.setPadding(dp(12), dp(8), dp(12), dp(8));
+            epgNowView.setTextSize(13f);
+            epgNextView.setTextSize(12f);
             fsIcon.setImageResource(R.drawable.ic_fullscreen);
             fsIconBottom.setImageResource(R.drawable.ic_fullscreen);
             fsIcon.setContentDescription("全屏");
@@ -1471,6 +1482,15 @@ public class MainActivity extends Activity implements Player.Listener {
             loadingView.setText("播放结束");
             centerHint.setVisibility(View.VISIBLE);
         }
+    }
+
+    @Override
+    public void onVideoSizeChanged(androidx.media3.common.VideoSize videoSize) {
+        if (videoSize == null) return;
+        int vw = videoSize.width, vh = videoSize.height;
+        if (vw <= 0 || vh <= 0) return;
+        float par = videoSize.pixelWidthHeightRatio > 0 ? videoSize.pixelWidthHeightRatio : 1f;
+        aspectView.setAspectRatio(vw * par, vh);
     }
 
     @Override
