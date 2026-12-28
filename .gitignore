@@ -1,0 +1,14 @@
+# build outputs
+.gradle/
+build/
+app/build/
+build-release.log
+# local signing secrets (never commit)
+signing.properties
+keystore/
+# IDE
+.idea/
+*.iml
+local.properties
+# dist apk is attached to GitHub Releases (not committed)
+dist/*.apk

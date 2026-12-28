@@ -1,0 +1,65 @@
+plugins {
+    id "com.android.application"
+}
+
+def signingProps = new Properties()
+def signingPropsFile = rootProject.file("signing.properties")
+if (signingPropsFile.exists()) {
+    signingPropsFile.withInputStream { signingProps.load(it) }
+}
+def hasReleaseSigning = signingPropsFile.exists() && signingProps["storeFile"] && rootProject.file(signingProps["storeFile"]).exists()
+
+android {
+    namespace "com.pocket.live"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.pocket.live"
+        minSdk 23
+        targetSdk 34
+        versionCode 8
+        versionName "2.4.1"
+        // 只保留中文资源，进一步压体积
+        resConfigs "zh"
+    }
+
+    signingConfigs {
+        release {
+            if (hasReleaseSigning) {
+                storeFile rootProject.file(signingProps["storeFile"])
+                storePassword signingProps["storePassword"]
+                keyAlias signingProps["keyAlias"]
+                keyPassword signingProps["keyPassword"]
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            minifyEnabled false
+            if (hasReleaseSigning) signingConfig signingConfigs.release
+        }
+        release {
+            minifyEnabled false
+            if (hasReleaseSigning) signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    packaging {
+        resources {
+            excludes += ["META-INF/*.version", "META-INF/LICENSE*", "META-INF/NOTICE*", "META-INF/DEPENDENCIES", "META-INF/*.kotlin_module"]
+        }
+    }
+}
+
+dependencies {
+    // 仅用 ExoPlayer 内核（不含 media3-ui），界面全部原生 View，APK 体积最小
+    implementation "androidx.media3:media3-exoplayer:1.5.1"
+    implementation "androidx.media3:media3-exoplayer-hls:1.5.1"
+    implementation "androidx.media3:media3-datasource:1.5.1"
+}
