@@ -36,6 +36,7 @@ final class ChannelAdapter extends BaseAdapter {
     private final int density;
     private final Set<String> favKeys = new HashSet<>();
     private int playing = -1;
+    private String lastPlayedKey = "";
     private String emptyHint = "";
     private boolean animateIn = true;
 
@@ -60,6 +61,12 @@ final class ChannelAdapter extends BaseAdapter {
 
     void setPlaying(int index) {
         playing = index;
+        notifyDataSetChanged();
+    }
+
+    /** 首页标记上次播放的频道（未播放时淡琥珀描边提示） */
+    void setLastPlayed(String key) {
+        lastPlayedKey = key == null ? "" : key;
         notifyDataSetChanged();
     }
 
@@ -113,9 +120,10 @@ final class ChannelAdapter extends BaseAdapter {
         }
         Channel c = items.get(position);
         boolean isPlaying = position == playing;
+        boolean lastPlayed = !lastPlayedKey.isEmpty() && lastPlayedKey.equals(keyOf(c));
         boolean fav = favKeys.contains(keyOf(c));
         int tint = TINTS[Math.abs(keyOf(c).hashCode()) % TINTS.length];
-        card.bind(c, isPlaying, fav, tint);
+        card.bind(c, isPlaying, lastPlayed, fav, tint);
         card.setTag(position);
         card.setOnClickListener(v -> {
             Object tag = v.getTag();
@@ -196,22 +204,21 @@ final class ChannelAdapter extends BaseAdapter {
             addView(playBar, blp);
         }
 
-        void bind(Channel c, boolean isPlaying, boolean fav, int tint) {
+        void bind(Channel c, boolean isPlaying, boolean lastPlayed, boolean fav, int tint) {
             name.setText(c.name);
             name.setTextColor(isPlaying ? 0xFFFFE0C2 : Ui.TEXT);
             sub.setText(shortGroup(c.group));
             sub.setTextColor(isPlaying ? 0xFFFFC88A : Ui.TEXT2);
             star.setVisibility(fav ? View.VISIBLE : View.INVISIBLE);
             playBar.setVisibility(isPlaying ? View.VISIBLE : View.INVISIBLE);
-            GlassDrawable bg = (GlassDrawable) getBackground();
             if (isPlaying) {
                 GlassDrawable t = GlassDrawable.tint(getResources(), 18, Ui.ACCENT);
                 t.setStrokeWidth(Ui.dpf(getContext(), 1.4f));
                 setBackground(t);
             } else {
                 GlassDrawable p = GlassDrawable.panel(getResources(), 18);
-                p.setBrand(tint);
-                p.setStrokeWidth(Ui.dpf(getContext(), 1.2f));
+                p.setBrand(lastPlayed ? Ui.ACCENT : tint);
+                p.setStrokeWidth(Ui.dpf(getContext(), lastPlayed ? 1.6f : 1.2f));
                 setBackground(p);
             }
         }

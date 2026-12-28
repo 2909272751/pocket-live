@@ -81,7 +81,7 @@ import java.util.zip.GZIPInputStream;
  * 最近播放/搜索历史/画中画/遥控器按键/错误分级/日志导出/检查更新。
  */
 public class MainActivity extends Activity implements Player.Listener {
-    static final String APP_VERSION = "2.4.1";
+    static final String APP_VERSION = "2.4.2";
     private static final String RELEASE_API = "https://gitee.com/api/v5/repos/liuhaobin8/pocket-live/releases/latest";
     private static final String RELEASE_PAGE = "https://gitee.com/liuhaobin8/pocket-live/releases/latest";
     private static final String RELEASE_API_GH = "https://api.github.com/repos/2909272751/pocket-live/releases/latest";
@@ -122,13 +122,9 @@ public class MainActivity extends Activity implements Player.Listener {
     private String query = "";
     private Epg epg;
     private String qualityTier = "auto";   // auto / hd / shd / fhd
-    private boolean useDeviceBk = false;
     private boolean pipEnabled = true;
     private List<String> subUrls = new ArrayList<>();
     private String subscribeUrl;
-    private volatile BkSession bkSession;
-    private volatile boolean bkFallbackToGateway;
-    private boolean forceGatewayOnce;
     private boolean publicFallbackOnce;
     private int currentIndex = -1;
     private boolean retryScheduled;
@@ -141,6 +137,7 @@ public class MainActivity extends Activity implements Player.Listener {
     private FrameLayout rootFrame;
     private LinearLayout contentRoot;
     private LinearLayout channelPanel;
+    private FrameLayout playerPage;
     private FrameLayout videoBox;
     private SurfaceView surfaceView;
     private LinearLayout topBar;
@@ -159,12 +156,10 @@ public class MainActivity extends Activity implements Player.Listener {
     private TextView retryBtnView;
     private TextView nextBtnView;
     private ImageView fsIcon;
-    private ImageView pipIcon;
     private SeekBar volumeBar;
     private LinearLayout volPanel;
     private TextView qualityBtn;
     private ImageView fsIconBottom;
-    private ImageView pipIconBottom;
     private TextView countView;
     private LinearLayout groupBar;
     private LinearLayout searchHistoryRow;
@@ -193,11 +188,6 @@ public class MainActivity extends Activity implements Player.Listener {
         if (!"auto".equals(qualityTier) && !"hd".equals(qualityTier) && !"shd".equals(qualityTier) && !"fhd".equals(qualityTier)) {
             qualityTier = "auto";
         }
-        // v2.3.1：设备直连 BK 默认关闭（服务器网关更快更稳）；旧版用户一次性迁移为关闭
-        if (!prefs.getBoolean(Prefs.KEY_DEVICE_BK_MIGRATED, false)) {
-            prefs.edit().putBoolean(Prefs.KEY_DEVICE_BK, false).putBoolean(Prefs.KEY_DEVICE_BK_MIGRATED, true).apply();
-        }
-        useDeviceBk = prefs.getBoolean(Prefs.KEY_DEVICE_BK, false);
         pipEnabled = prefs.getBoolean(Prefs.KEY_PIP, true);
         favs.addAll(Prefs.set(prefs, Prefs.KEY_FAV));
         if (favs.isEmpty()) {
@@ -231,7 +221,9 @@ public class MainActivity extends Activity implements Player.Listener {
         setContentView(buildUi());
         setupPlayer();
         if (subscribeUrl.isEmpty()) {
-            showLoading("还没有订阅地址，点「订阅」填写");
+            adapter.setEmptyHint("还没有订阅地址\n点右上角 ⚙ 设置填写");
+            adapter.setItems(new ArrayList<>());
+            countView.setText("共 0 个");
             main.postDelayed(this::showSettingsSheet, 350);
         } else {
             loadPlaylist(subscribeUrl, true);
@@ -310,19 +302,13 @@ public class MainActivity extends Activity implements Player.Listener {
         qlp.rightMargin = dp(2);
         topBar.addView(qualityBtn, qlp);
 
-        ImageView epgIcon = topIcon(R.drawable.ic_list, "全部节目单", v -> showAllEpgSheet());
-        topBar.addView(epgIcon);
-
-        pipIcon = topIcon(R.drawable.ic_pip, "画中画", v -> enterPip());
-        topBar.addView(pipIcon);
-
         ImageView moreIcon = topIcon(R.drawable.ic_more, "更多操作", v -> showMoreSheet());
         topBar.addView(moreIcon);
 
         fsIcon = topIcon(R.drawable.ic_fullscreen, "全屏", v -> toggleFullscreen());
         topBar.addView(fsIcon);
         FrameLayout.LayoutParams topLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP);
-        topLp.setMargins(dp(8), dp(8), dp(8), 0);
+        topLp.setMargins(dp(6), dp(6), dp(6), 0);
         videoBox.addView(topBar, topLp);
 
         // 中央提示（加载/错误/暂停）
@@ -412,12 +398,6 @@ public class MainActivity extends Activity implements Player.Listener {
         ctrl.addView(next, new LinearLayout.LayoutParams(0, dp(44), 1f));
         favIcon = bottomIcon(R.drawable.ic_star_outline, 26, "收藏", v -> toggleFav());
         ctrl.addView(favIcon, new LinearLayout.LayoutParams(0, dp(44), 1f));
-        ImageView volIcon = bottomIcon(R.drawable.ic_volume_on, 26, "音量", v -> showVolumePanel());
-        ctrl.addView(volIcon, new LinearLayout.LayoutParams(0, dp(44), 1f));
-        pipIconBottom = bottomIcon(R.drawable.ic_pip, 25, "画中画", v -> enterPip());
-        ctrl.addView(pipIconBottom, new LinearLayout.LayoutParams(0, dp(44), 1f));
-        ImageView epgBottom = bottomIcon(R.drawable.ic_list, 25, "全部节目单", v -> showAllEpgSheet());
-        ctrl.addView(epgBottom, new LinearLayout.LayoutParams(0, dp(44), 1f));
         fsIconBottom = bottomIcon(R.drawable.ic_fullscreen, 26, "全屏", v -> toggleFullscreen());
         ctrl.addView(fsIconBottom, new LinearLayout.LayoutParams(0, dp(44), 1f));
         bottomBar.addView(ctrl);
@@ -446,23 +426,27 @@ public class MainActivity extends Activity implements Player.Listener {
         bottomBar.addView(volPanel);
 
         FrameLayout.LayoutParams botLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
-        botLp.setMargins(dp(8), 0, dp(8), dp(8));
+        botLp.setMargins(dp(6), 0, dp(6), dp(6));
         videoBox.addView(bottomBar, botLp);
         setupVideoGestures();
 
-        videoBox.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(210)));
-        contentRoot.addView(videoBox);
-        contentRoot.addView(Ui.spacer(this, 2));
+        // 播放页（独立整页，点击频道后显示；返回回到频道列表）
+        playerPage = new FrameLayout(this);
+        playerPage.setBackgroundColor(Color.BLACK);
+        videoBox.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        playerPage.addView(videoBox);
+        playerPage.setVisibility(View.GONE);
+        rootFrame.addView(playerPage, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         // ---------- 频道区 ----------
         channelPanel = new LinearLayout(this);
         channelPanel.setOrientation(LinearLayout.VERTICAL);
 
-        // 标题行：App 名 + 订阅 + 设置
+        // 标题行：App 名 + 设置
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(16), dp(8), dp(12), dp(2));
+        header.setPadding(dp(16), dp(4), dp(12), dp(0));
         LinearLayout titleCol = new LinearLayout(this);
         titleCol.setOrientation(LinearLayout.VERTICAL);
         TextView appTitle = Ui.text(this, "掌上直播", 18, Ui.TEXT, true);
@@ -471,13 +455,6 @@ public class MainActivity extends Activity implements Player.Listener {
         titleCol.addView(appSub);
         header.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView subBtn = Ui.chip(this, "订阅", false);
-        subBtn.setPadding(dp(14), dp(6), dp(14), dp(6));
-        subBtn.setOnClickListener(v -> showSettingsSheet());
-        subBtn.setContentDescription("订阅设置");
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        slp.rightMargin = dp(6);
-        header.addView(subBtn, slp);
         ImageView setIcon = Ui.roundIcon(this, R.drawable.ic_settings, 34, Ui.TEXT);
         setIcon.setContentDescription("设置");
         setIcon.setOnClickListener(v -> showSettingsSheet());
@@ -488,7 +465,7 @@ public class MainActivity extends Activity implements Player.Listener {
         LinearLayout searchRow = new LinearLayout(this);
         searchRow.setOrientation(LinearLayout.HORIZONTAL);
         searchRow.setGravity(Gravity.CENTER_VERTICAL);
-        searchRow.setPadding(dp(12), dp(8), dp(12), dp(4));
+        searchRow.setPadding(dp(12), dp(4), dp(12), dp(2));
         LinearLayout searchWrap = new LinearLayout(this);
         searchWrap.setOrientation(LinearLayout.HORIZONTAL);
         searchWrap.setGravity(Gravity.CENTER_VERTICAL);
@@ -554,7 +531,7 @@ public class MainActivity extends Activity implements Player.Listener {
         gsv.setHorizontalScrollBarEnabled(false);
         groupBar = new LinearLayout(this);
         groupBar.setOrientation(LinearLayout.HORIZONTAL);
-        groupBar.setPadding(dp(12), dp(4), dp(12), dp(6));
+        groupBar.setPadding(dp(12), dp(2), dp(12), dp(4));
         gsv.addView(groupBar);
         channelPanel.addView(gsv);
 
@@ -563,7 +540,7 @@ public class MainActivity extends Activity implements Player.Listener {
         grid.setNumColumns(2);
         grid.setHorizontalSpacing(dp(10));
         grid.setVerticalSpacing(dp(10));
-        grid.setPadding(dp(12), dp(4), dp(12), dp(12));
+        grid.setPadding(dp(12), dp(2), dp(12), dp(12));
         grid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
         grid.setVerticalScrollBarEnabled(false);
         grid.setClipToPadding(false);
@@ -574,6 +551,8 @@ public class MainActivity extends Activity implements Player.Listener {
         channelPanel.addView(grid, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         contentRoot.addView(channelPanel, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        // 首页只显示频道列表：去掉频道区顶部 0 间距，让内容从状态栏下方开始
+        channelPanel.setPadding(0, dp(2), 0, 0);
         updateQualityChip();
         return rootFrame;
     }
@@ -696,37 +675,20 @@ public class MainActivity extends Activity implements Player.Listener {
         }
     }
 
+    private int statusBarInsetPx = -1;
+
+    /** 顶部状态栏高度（px）；用于竖屏时内容下移，避免视频区与通知栏/状态栏重叠 */
+    private int statusBarInset() {
+        if (statusBarInsetPx >= 0) return statusBarInsetPx;
+        int resId = getResources().getIdentifier("status_bar_height", "dimen", "android");
+        statusBarInsetPx = resId > 0 ? getResources().getDimensionPixelSize(resId) : dp(24);
+        return statusBarInsetPx;
+    }
+
     private void updateLayoutMode() {
         if (inPip) return;
-        boolean landscape = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
-        boolean immersive = fullscreen || landscape || tvMode;
-        ViewGroup.LayoutParams lp = videoBox.getLayoutParams();
-        if (lp instanceof LinearLayout.LayoutParams) {
-            LinearLayout.LayoutParams vlp = (LinearLayout.LayoutParams) lp;
-            if (immersive) {
-                vlp.height = 0;
-                vlp.weight = 1f;
-                vlp.setMargins(0, 0, 0, 0);
-                channelPanel.setVisibility(View.GONE);
-                getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
-                setSystemBars(true);
-                fsIcon.setImageResource(R.drawable.ic_fullscreen_exit);
-                fsIconBottom.setImageResource(R.drawable.ic_fullscreen_exit);
-                fsIcon.setContentDescription("退出全屏");
-                fsIconBottom.setContentDescription("退出全屏");
-            } else {
-                vlp.height = dp(210);
-                vlp.weight = 0f;
-                vlp.setMargins(dp(10), dp(8), dp(10), 0);
-                channelPanel.setVisibility(View.VISIBLE);
-                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
-                setSystemBars(false);
-                fsIcon.setImageResource(R.drawable.ic_fullscreen);
-                fsIconBottom.setImageResource(R.drawable.ic_fullscreen);
-                fsIcon.setContentDescription("全屏");
-                fsIconBottom.setContentDescription("全屏");
-            }
-            videoBox.setLayoutParams(vlp);
+        if (playerPage != null && playerPage.getVisibility() == View.VISIBLE) {
+            applyPlayerLayout();
         }
     }
 
@@ -745,15 +707,10 @@ public class MainActivity extends Activity implements Player.Listener {
     private void toggleFullscreen() {
         if (getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE) {
             fullscreen = false;
-            tvMode = false;
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
-        } else if (!fullscreen && !tvMode) {
+        } else {
             fullscreen = true;
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
-        } else {
-            fullscreen = false;
-            tvMode = false;
-            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
         }
     }
 
@@ -784,15 +741,6 @@ public class MainActivity extends Activity implements Player.Listener {
             bottomBar.setVisibility(View.GONE);
             centerHint.setVisibility(View.GONE);
             gestureHint.setVisibility(View.GONE);
-            channelPanel.setVisibility(View.GONE);
-            ViewGroup.LayoutParams lp = videoBox.getLayoutParams();
-            if (lp instanceof LinearLayout.LayoutParams) {
-                LinearLayout.LayoutParams vlp = (LinearLayout.LayoutParams) lp;
-                vlp.height = ViewGroup.LayoutParams.MATCH_PARENT;
-                vlp.weight = 1f;
-                vlp.setMargins(0, 0, 0, 0);
-                videoBox.setLayoutParams(vlp);
-            }
             Logs.add("pip", "enter");
         } else {
             controlsVisible = true;
@@ -800,8 +748,7 @@ public class MainActivity extends Activity implements Player.Listener {
             bottomBar.setVisibility(View.VISIBLE);
             topBar.setAlpha(1f);
             bottomBar.setAlpha(1f);
-            channelPanel.setVisibility(View.VISIBLE);
-            updateLayoutMode();
+            applyPlayerLayout();
             Logs.add("pip", "exit");
         }
     }
@@ -818,7 +765,6 @@ public class MainActivity extends Activity implements Player.Listener {
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         updateLayoutMode();
-        videoBox.post(this::updateLayoutMode);
     }
 
     @Override
@@ -828,14 +774,8 @@ public class MainActivity extends Activity implements Player.Listener {
             hideKeyboard();
             return;
         }
-        if (fullscreen || tvMode || getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE) {
-            fullscreen = false;
-            tvMode = false;
-            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
-            return;
-        }
-        if (!controlsVisible) {
-            toggleControls();
+        if (playerPage != null && playerPage.getVisibility() == View.VISIBLE) {
+            closePlayer();
             return;
         }
         long now = System.currentTimeMillis();
@@ -856,9 +796,8 @@ public class MainActivity extends Activity implements Player.Listener {
     // 播放器
     // =====================================================================
     private void setupPlayer() {
-        AppDataSourceFactory dsFactory = new AppDataSourceFactory(this, () -> bkSession);
         player = new ExoPlayer.Builder(this)
-                .setMediaSourceFactory(new DefaultMediaSourceFactory(dsFactory))
+                .setMediaSourceFactory(new DefaultMediaSourceFactory(this))
                 .setLoadControl(new androidx.media3.exoplayer.DefaultLoadControl.Builder()
                         .setBufferDurationsMs(15000, 45000, 800, 1600)
                         .build())
@@ -998,6 +937,10 @@ public class MainActivity extends Activity implements Player.Listener {
         return sv;
     }
 
+    private static final Set<String> OFFICIAL_SLUGS = new LinkedHashSet<>(java.util.Arrays.asList(
+            "cctv1","cctv2","cctv3","cctv4","cctv5","cctv5plus","cctv6","cctv7","cctv8","cctvjilu",
+            "cctv10","cctv11","cctv12","cctv13","cctvchild","cctv15","cctv16","cctv17"));
+
     /** 是否是支持画质参数/公共源兜底的网关 .ts 地址：.ts 结尾且为官方 CCTV 频道（或已带 q= 参数）。 */
     private boolean isGatewayTs(String url) {
         if (url == null) return false;
@@ -1006,7 +949,11 @@ public class MainActivity extends Activity implements Player.Listener {
         boolean hasQ = q >= 0 && base.contains("q=");
         if (q >= 0) base = base.substring(0, q);
         if (!base.endsWith(".ts")) return false;
-        return hasQ || BkClient.slugOf(base) != null;
+        if (hasQ) return true;
+        int slash = base.lastIndexOf('/');
+        String name = (slash >= 0 ? base.substring(slash + 1) : base);
+        name = name.substring(0, name.length() - 3).toLowerCase();
+        return OFFICIAL_SLUGS.contains(name);
     }
 
     private String urlFor(Channel c) {
@@ -1025,10 +972,11 @@ public class MainActivity extends Activity implements Player.Listener {
     // =====================================================================
     private void loadPlaylist(String url, boolean allowCache) {
         if (url == null || url.trim().isEmpty()) {
-            showLoading("还没有订阅地址，点「订阅」填写");
+            adapter.setEmptyHint("还没有订阅地址\n点右上角 ⚙ 设置填写");
+            adapter.setItems(new ArrayList<>());
+            countView.setText("共 0 个");
             return;
         }
-        showLoading("正在加载订阅…");
         final String cachedM3u = prefs.getString(Prefs.KEY_CACHE_M3U, "");
         final String cachedEpg = prefs.getString(Prefs.KEY_CACHE_EPG, "");
         final boolean cacheFresh = allowCache && !cachedM3u.isEmpty()
@@ -1064,7 +1012,9 @@ public class MainActivity extends Activity implements Player.Listener {
                     text = cachedM3u;
                     toast("订阅加载失败（" + netErr + "），已使用上次缓存的频道列表");
                 } else {
-                    showError("订阅加载失败：" + netErr, false);
+                    adapter.setEmptyHint("订阅加载失败（" + netErr + "）\n点右上角 ⚙ 设置检查网络或地址");
+                    adapter.setItems(new ArrayList<>());
+                    countView.setText("共 0 个");
                     return;
                 }
                 applyPlaylist(PlaylistParser.parsePlaylist(text), cachedEpg, fromNet);
@@ -1074,7 +1024,9 @@ public class MainActivity extends Activity implements Player.Listener {
 
     private void applyPlaylist(PlaylistParser.Playlist pl, String cachedEpg, boolean fromNet) {
         if (pl.channels.isEmpty()) {
-            showError("订阅里没有解析到频道，请检查订阅地址", false);
+            adapter.setEmptyHint("订阅里没有解析到频道\n点右上角 ⚙ 设置检查订阅地址");
+            adapter.setItems(new ArrayList<>());
+            countView.setText("共 0 个");
             return;
         }
         String prevId = currentId();
@@ -1089,16 +1041,19 @@ public class MainActivity extends Activity implements Player.Listener {
             prefs.edit().putString(Prefs.KEY_EPG_URL, epgUrl).apply();
             fetchEpg(epgUrl);
         }
+        // 首页只显示频道列表，不自动播放；记住上次频道，列表里标记高亮
         int idx = 0;
         String lastId = prefs.getString(Prefs.KEY_LAST_ID, "");
         if (!lastId.isEmpty()) {
             for (int i = 0; i < allChannels.size(); i++) {
                 if (lastId.equals(keyOf(allChannels.get(i)))) { idx = i; break; }
             }
+        } else {
+            idx = Math.min(prefs.getInt(Prefs.KEY_LAST_INDEX, 0), allChannels.size() - 1);
         }
-        if (lastId.isEmpty()) idx = Math.min(prefs.getInt(Prefs.KEY_LAST_INDEX, 0), allChannels.size() - 1);
+        currentIndex = -1;   // 未在播放
         applyFilter();
-        if (prevId.isEmpty() || fromNet) playIndex(idx);
+        adapter.setLastPlayed(keyOf(allChannels.get(idx)));
     }
 
     private void fetchEpg(String epgUrl) {
@@ -1252,14 +1207,77 @@ public class MainActivity extends Activity implements Player.Listener {
         if (shownPos < 0 || shownPos >= shownChannels.size()) return;
         Channel c = shownChannels.get(shownPos);
         int idx = allChannels.indexOf(c);
-        if (idx >= 0) {
-            controlsVisible = true;
-            topBar.setVisibility(View.VISIBLE);
-            bottomBar.setVisibility(View.VISIBLE);
-            topBar.setAlpha(1f);
-            bottomBar.setAlpha(1f);
-            playIndex(idx);
+        if (idx >= 0) openPlayer(idx);
+    }
+
+    /** 打开播放页：隐藏频道列表，显示整页视频 + 控制条 */
+    private void openPlayer(int idx) {
+        if (idx < 0 || idx >= allChannels.size()) return;
+        playerPage.setVisibility(View.VISIBLE);
+        playerPage.setAlpha(0f);
+        playerPage.animate().alpha(1f).setDuration(180).setInterpolator(new DecelerateInterpolator()).start();
+        contentRoot.setVisibility(View.GONE);
+        controlsVisible = true;
+        topBar.setVisibility(View.VISIBLE);
+        bottomBar.setVisibility(View.VISIBLE);
+        topBar.setAlpha(1f);
+        bottomBar.setAlpha(1f);
+        topBar.setTranslationY(0f);
+        bottomBar.setTranslationY(0f);
+        applyPlayerLayout();
+        playIndex(idx);
+    }
+
+    /** 关闭播放页：停止播放并回到频道列表 */
+    private void closePlayer() {
+        if (player != null) {
+            try { player.stop(); } catch (Exception ignored) { }
         }
+        abandonAudioFocus();
+        playerPage.setVisibility(View.GONE);
+        contentRoot.setVisibility(View.VISIBLE);
+        fullscreen = false;
+        tvMode = false;
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        setSystemBars(false);
+        adapter.setPlaying(-1);
+        currentIndex = -1;
+        refreshListAfterPlay();
+    }
+
+    /** 播放页布局：始终占满整页（竖屏竖屏全屏，横屏自动铺满） */
+    private void applyPlayerLayout() {
+        if (inPip) return;
+        boolean landscape = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+        boolean immersive = landscape || fullscreen || tvMode;
+        ViewGroup.LayoutParams lp = videoBox.getLayoutParams();
+        if (lp instanceof FrameLayout.LayoutParams) {
+            lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
+            lp.height = ViewGroup.LayoutParams.MATCH_PARENT;
+            videoBox.setLayoutParams(lp);
+        }
+        if (immersive) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+            setSystemBars(true);
+            fsIcon.setImageResource(R.drawable.ic_fullscreen_exit);
+            fsIconBottom.setImageResource(R.drawable.ic_fullscreen_exit);
+            fsIcon.setContentDescription("退出全屏");
+            fsIconBottom.setContentDescription("退出全屏");
+        } else {
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+            setSystemBars(false);
+            fsIcon.setImageResource(R.drawable.ic_fullscreen);
+            fsIconBottom.setImageResource(R.drawable.ic_fullscreen);
+            fsIcon.setContentDescription("全屏");
+            fsIconBottom.setContentDescription("全屏");
+        }
+    }
+
+    private void refreshListAfterPlay() {
+        adapter.setFavs(favs);
+        adapter.setPlaying(-1);
+        if (RECENT_KEY.equals(curGroupKey)) applyFilter();
     }
 
     private void stepChannel(int delta) {
@@ -1402,18 +1420,9 @@ public class MainActivity extends Activity implements Player.Listener {
         updateFavIcon();
         String url = urlFor(c);
         Uri playUri = Uri.parse(url);
-        bkSession = null;
-        bkFallbackToGateway = false;
-        boolean allowBk = useDeviceBk && !forceGatewayOnce;
-        forceGatewayOnce = false;
-        String bkSlug = allowBk ? BkClient.slugOf(c.url) : null;
-        if (bkSlug != null) {
-            bkSession = new BkSession(bkSlug, "fhd".equals(qualityTier));
-            playUri = BkDataSource.playlistUri(bkSlug);
-        }
-        showLoading(bkSlug != null ? "正在连接央视 CDN（设备直连）…" : "正在连接…");
+        showLoading("正在连接…");
         playStartAt = System.currentTimeMillis();
-        Logs.add("play", c.name + " -> " + (bkSlug != null ? "bk://" + bkSlug : url));
+        Logs.add("play", c.name + " -> " + url);
         try {
             player.stop();
             player.setMediaItem(MediaItem.fromUri(playUri));
@@ -1490,16 +1499,6 @@ public class MainActivity extends Activity implements Player.Listener {
 
     @Override
     public void onPlayerError(PlaybackException error) {
-        // 设备端 BK 失败 → 自动回退服务器网关
-        if (bkSession != null && !bkFallbackToGateway && currentIndex >= 0) {
-            bkFallbackToGateway = true;
-            bkSession = null;
-            forceGatewayOnce = true;
-            Logs.add("play", "device bk failed -> gateway: " + error.errorCode);
-            toast("设备直连失败，切换服务器线路");
-            playIndex(currentIndex);
-            return;
-        }
         int kind = classifyError(error);
         String detail = error.getCause() != null ? error.getCause().getClass().getSimpleName() : "";
         Logs.add("err", "kind=" + kind + " code=E" + error.errorCode + " " + detail + " ch=" + (currentIndex >= 0 ? allChannels.get(currentIndex).name : "?"));
@@ -1703,11 +1702,7 @@ public class MainActivity extends Activity implements Player.Listener {
                     int idx = allChannels.indexOf(fc);
                     if (idx >= 0) {
                         d.dismiss();
-                        controlsVisible = true;
-                        topBar.setVisibility(View.VISIBLE);
-                        bottomBar.setVisibility(View.VISIBLE);
-                        topBar.setAlpha(1f); bottomBar.setAlpha(1f);
-                        playIndex(idx);
+                        openPlayer(idx);
                         main.postDelayed(this::showEpgSheet, 300);
                     }
                 });
@@ -1793,11 +1788,9 @@ public class MainActivity extends Activity implements Player.Listener {
         LinearLayout box = Ui.sheetBox(this);
         box.addView(Ui.text(this, "更多操作", 16, Ui.TEXT, true));
         String[][] items = {
-                {"画质切换", "画质"},
                 {"画中画", "画中画"},
                 {"全部节目单", "节目单"},
                 {"当前频道节目单", "节目单"},
-                {"收藏 / 取消收藏", "收藏"},
                 {"隐藏当前频道", "隐藏"},
                 {"复制当前播放地址", "复制"},
                 {"订阅与设置", "设置"},
@@ -1976,12 +1969,6 @@ public class MainActivity extends Activity implements Player.Listener {
 
         // 开关
         box.addView(sectionLabel("播放"));
-        final CheckBox bkBox = new CheckBox(this);
-        bkBox.setText("官方 CCTV 由本机直连央视 CDN（高级，失败自动回退）");
-        bkBox.setTextSize(13);
-        Ui.styleCheck(bkBox);
-        bkBox.setChecked(useDeviceBk);
-        box.addView(bkBox);
         final CheckBox pipBox = new CheckBox(this);
         pipBox.setText("画中画（按 Home 自动小窗播放）");
         pipBox.setTextSize(13);
@@ -2027,9 +2014,8 @@ public class MainActivity extends Activity implements Player.Listener {
             Prefs.saveUrls(prefs, next);
             subUrls = next;
             subscribeUrl = url;
-            useDeviceBk = bkBox.isChecked();
             pipEnabled = pipBox.isChecked();
-            prefs.edit().putBoolean(Prefs.KEY_DEVICE_BK, useDeviceBk).putBoolean(Prefs.KEY_PIP, pipEnabled).apply();
+            prefs.edit().putBoolean(Prefs.KEY_PIP, pipEnabled).apply();
             dialog.dismiss();
             loadPlaylist(url, false);
         });
@@ -2045,10 +2031,6 @@ public class MainActivity extends Activity implements Player.Listener {
             showSettingsSheet();
         });
         def.setOnClickListener(v -> edit.setText(""));
-        bkBox.setOnCheckedChangeListener((b, c) -> {
-            useDeviceBk = c;
-            prefs.edit().putBoolean(Prefs.KEY_DEVICE_BK, c).apply();
-        });
         pipBox.setOnCheckedChangeListener((b, c) -> {
             pipEnabled = c;
             prefs.edit().putBoolean(Prefs.KEY_PIP, c).apply();
@@ -2329,7 +2311,7 @@ public class MainActivity extends Activity implements Player.Listener {
         if (inPip || (Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode())) {
             return;   // 画中画继续播放
         }
-        if (player != null) {
+        if (player != null && playerPage != null && playerPage.getVisibility() == View.VISIBLE) {
             prefs.edit().putBoolean("was_playing", player.isPlaying()).apply();
             player.pause();
             abandonAudioFocus();
@@ -2342,7 +2324,8 @@ public class MainActivity extends Activity implements Player.Listener {
         super.onResume();
         uiTick.removeCallbacks(epgTick);
         uiTick.postDelayed(epgTick, 30000);
-        if (player != null && currentIndex >= 0 && !player.isPlaying() && lastError == null && loaded && !inPip) {
+        if (player != null && playerPage != null && playerPage.getVisibility() == View.VISIBLE
+                && currentIndex >= 0 && !player.isPlaying() && lastError == null && loaded && !inPip) {
             if (prefs.getBoolean("was_playing", false)) player.play();
         }
         updateLayoutMode();

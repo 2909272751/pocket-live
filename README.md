@@ -1,9 +1,9 @@
-# 掌上直播（PocketLive）v2.4.1
+# 掌上直播（PocketLive）v2.4.2
 
 极简但可日常使用的手机 IPTV 直播 App。**原生 Java + Media3/ExoPlayer，无第三方 UI 框架，APK 约 2.92 MB**；竖屏手机界面，启动即播，全屏横屏播放、EPG 节目单、分组筛选、搜索、收藏、手势操作一应俱全。
 
-- 产物：`dist/pocket-live-v2.4.1.apk`（约 2.96 MB，v1+v2 签名，minSdk 23 / targetSdk 34 / compileSdk 35）
-- 包名：`com.pocket.live`　版本：2.4.1（versionCode 8）
+- 产物：`dist/pocket-live-v2.4.2.apk`（约 2.95 MB，v1+v2 签名，minSdk 23 / targetSdk 34 / compileSdk 35）
+- 包名：`com.pocket.live`　版本：2.4.2（versionCode 9）
 - 评分记录：`docs/评分记录.md`（v2.0.0 67 → v2.1.0 81 → v2.2.0 91 → v2.3.0 92，持续优化机制）
 - 设计参考：[lizongying/my-tv](https://github.com/lizongying/my-tv)（频道网格 + 轻量播放器思路）与聚合音乐（交互细节、状态记忆、失败可行动、逐版评分记录）。
 
@@ -34,10 +34,10 @@
 
 ## 安装
 
-- GitHub Releases 下载：[pocket-live v2.4.1](https://github.com/2909272751/pocket-live/releases/tag/v2.4.1)（仓库：<https://github.com/2909272751/pocket-live>）
-- Gitee Releases 下载（国内直连）：[pocket-live v2.4.1](https://gitee.com/liuhaobin8/pocket-live/releases/tag/v2.4.1)（仓库：<https://gitee.com/liuhaobin8/pocket-live>）
+- GitHub Releases 下载：[pocket-live v2.4.2](https://github.com/2909272751/pocket-live/releases/tag/v2.4.2)（仓库：<https://github.com/2909272751/pocket-live>）
+- Gitee Releases 下载（国内直连）：[pocket-live v2.4.2](https://gitee.com/liuhaobin8/pocket-live/releases/tag/v2.4.2)（仓库：<https://gitee.com/liuhaobin8/pocket-live>）
 
-- `adb install -r dist/pocket-live-v2.4.1.apk`，或发到手机点击安装（允许未知来源）
+- `adb install -r dist/pocket-live-v2.4.2.apk`，或发到手机点击安装（允许未知来源）
 - 在「订阅」弹窗里填写你自己的 M3U / TXT 订阅地址（局域网或公网均可，支持保存多个地址切换）
 
 ## 构建
@@ -134,3 +134,16 @@ GitHub 上同类项目的做法：
 - **全部节目单**：顶栏列表图标、底栏节目单按钮、底栏 EPG 文字、菜单键/信息键均可打开「全部节目单」弹层——默认「当前/下一档」列出所有频道正在播出的节目和下一档，切到「当前频道全天」看当天完整节目表；点任一频道直接切台并打开该频道节目单。CGTN 等无 EPG 数据的频道显示「暂无节目单」友好文案。
 - **去个人地址**：默认订阅改为空（首次启动自动弹出订阅设置引导填写），移除内网 IP 与个人域名硬编码；网关地址判定改为按 URL 结构（`.ts` + 官方频道 slug）。
 - **更新源**：检查更新改为 Gitee 优先（`liuhaobin8/pocket-live` Releases），失败回退 GitHub。
+
+
+## v2.4.2（2026-12-28）：首页只留频道列表 + 独立播放页 + 精简按钮 + 删除不可用的设备直连
+
+- **首页只显示频道列表**：打开 App 直接是频道列表（标题/设置齿轮/搜索/分组/两列玻璃卡片），不再有顶部视频区和控制条；上次播放的频道用琥珀描边标记，不会自动播放。空订阅/加载失败提示直接显示在列表区域。
+- **独立播放页**：点频道进入整页播放（竖屏占满整屏、横屏自动铺满），返回键停止播放并回到列表。
+- **精简按钮**：
+  - 播放页顶栏：标题 + 画质(自动/1080p/720p/540p) + 更多(⋮) + 全屏
+  - 播放页底栏：EPG 两行（点开全部节目单，长按开当前频道节目单）+ 上一台 / 播放暂停 / 下一台 / 收藏 / 全屏（5 个）
+  - 画中画、全部节目单、当前频道节目单、隐藏当前频道、复制地址、订阅与设置、运行日志收进「更多」菜单
+  - 首页去掉重复的「订阅」按钮（只留右上角设置齿轮，弹窗内仍是订阅与设置）
+- **删除官方 CCTV 设备直连**：实测该路径在服务器网关 web-drm 线路可用后已无价值（且 BK 被限流时不可用），移除设置里的开关、BkClient/BkSession/BkDataSource/AppDataSourceFactory 四个类与相关逻辑，APK 更小（2.95 MB）。
+- 播放页手势、画中画、错误分级重试、运行日志、检查更新（Gitee 优先）保留。
