@@ -34,7 +34,8 @@
 
 ## 安装
 
-- GitHub Releases 下载：[pocket-live v2.3.1](https://github.com/2909272751/pocket-live/releases/tag/v2.3.1)（仓库：<https://github.com/2909272751/pocket-live>）
+- GitHub Releases 下载：[pocket-live v2.4.1](https://github.com/2909272751/pocket-live/releases/tag/v2.4.1)（仓库：<https://github.com/2909272751/pocket-live>）
+- Gitee Releases 下载（国内直连）：[pocket-live v2.4.1](https://gitee.com/liuhaobin8/pocket-live/releases/tag/v2.4.1)（仓库：<https://gitee.com/liuhaobin8/pocket-live>）
 
 - `adb install -r dist/pocket-live-v2.4.1.apk`，或发到手机点击安装（允许未知来源）
 - 在「订阅」弹窗里填写你自己的 M3U / TXT 订阅地址（局域网或公网均可，支持保存多个地址切换）
